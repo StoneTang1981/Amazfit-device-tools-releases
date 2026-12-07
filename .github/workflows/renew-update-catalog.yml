@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       plugin_only:
-        description: Check only the map plugin catalog
+        description: Check only the unified plugin catalog
         type: boolean
         default: false
       force:

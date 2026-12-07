@@ -3,13 +3,35 @@ import argparse
 import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
-import json
+import re
 from pathlib import Path
 import time
 
 from renew import REPO, annual_target, gh, next_check, read, sign_online, verify
 
-INDEX = Path("stable/device-tools-map-plugins-metadata.zip")
+INDEX = Path("stable/plug-in.zip")
+VERSION = r"[1-9][0-9]{0,7}(?:\.(?:0|[1-9][0-9]{0,7})){2}"
+
+
+def validate_targets(targets):
+    if not targets:
+        raise ValueError("Empty plugin feed")
+    for name, target in targets.items():
+        info = target.custom
+        if not isinstance(info, dict) or not re.fullmatch(r"[a-z][a-z0-9_-]*\.zip", name):
+            raise ValueError("Invalid plugin target")
+        product = info.get("product")
+        version = info.get("version")
+        tag = info.get("release_tag")
+        if (not isinstance(product, str) or not product or product == "device-tools"
+                or not isinstance(version, str) or not re.fullmatch(VERSION, version)
+                or not isinstance(tag, str) or len(tag) > 64
+                or not re.fullmatch(r"V[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*", tag)):
+            raise ValueError(f"Invalid plugin identity: {name}")
+        versioned = f"{name[:-4]}-{version}.zip"
+        if (info.get("release_asset", versioned) not in (name, versioned)
+                or target.length <= 0 or not re.fullmatch("[0-9a-f]{64}", target.hashes.get("sha256", ""))):
+            raise ValueError(f"Invalid signed plugin asset: {name}")
 
 
 def plan(folder, force):
@@ -17,13 +39,7 @@ def plan(folder, force):
     roles, blobs = verify(raw)
     now = datetime.now(timezone.utc)
     approved = annual_target(blobs["targets"], now)
-    for name, target in roles["targets"].targets.items():
-        info = target.custom
-        if (info["product"] != "device-tools-map-plugin"
-                or name != f"map-{info['kind']}-api{info['api']}-{info['platform']}.zip"):
-            raise ValueError("Invalid plugin identity")
-    if not roles["targets"].targets:
-        raise ValueError("Empty plugin feed")
+    validate_targets(roles["targets"].targets)
     if (force or approved != blobs["targets"]
             or min(roles[n].expires for n in ("timestamp", "snapshot")) <= next_check(now) + timedelta(hours=12)):
         rev, signed = sign_online(folder / INDEX.name, roles, approved, now)
@@ -45,7 +61,7 @@ def publish(folder):
             raise ValueError("Plugin renewal changed the authorized packages or rolled back")
         blob = hashlib.sha1(f"blob {len(prior)}\0".encode() + prior).hexdigest()
         gh("api", endpoint, "-X", "PUT", "-f", "branch=main", "-f", "sha=" + blob,
-           "-f", "message=Renew signed map plugin catalog", "-f", "content=" + base64.b64encode(payload).decode())
+           "-f", "message=Renew unified signed plugin catalog", "-f", "content=" + base64.b64encode(payload).decode())
     for attempt in range(6):
         url = f"https://raw.githubusercontent.com/{REPO}/main/{INDEX.as_posix()}?check={time.time_ns()}"
         try:

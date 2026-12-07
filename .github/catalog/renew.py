@@ -174,7 +174,7 @@ def plan(folder, force):
     version = match[1]
     notes = set()
     if targets.targets:
-        if match[2] == "withdraw" or set(targets.targets) != ASSETS:
+        if match[2] == "withdraw" or not set(targets.targets) <= ASSETS:
             raise ValueError("Release tag or target list mismatch")
         for name, target in targets.targets.items():
             info = target.custom
@@ -190,9 +190,9 @@ def plan(folder, force):
                 notes.add(info["notes"])
         if len(notes) != 1:
             raise ValueError("Inconsistent release notes")
-        body = notes.pop() + f"\n\n[下载 V{version}]({WEB}/releases/tag/V{version})"
+        body = notes.pop() + f"\n\n[Download V{version}]({WEB}/releases/tag/V{version})"
     else:
-        body = release["body"] or f"V{version} 已撤回。"
+        body = release["body"] or f"V{version} has been withdrawn."
     plan_data = {"id": release["id"], "tag": tag, "digest": hashlib.sha256(raw).hexdigest()}
     output = folder / CATALOG
     if force or changed or min(roles[n].expires for n in ("timestamp", "snapshot")) <= next_check(now) + timedelta(hours=12):
